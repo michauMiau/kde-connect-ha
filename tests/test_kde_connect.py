@@ -794,7 +794,7 @@ async def test_config_flow_user_step_completes_real_handshake(
         result = await hass.config_entries.flow.async_configure(
             result["flow_id"], {"host": "127.0.0.1", "tcp_port": fake.port}
         )
-        assert result["type"] is FlowResultType.CREATE_ENTRY
+        assert result["type"] is FlowResultType.CREATE_ENTRY, result
         assert result["data"][CONF_DEVICE_ID] == fake.device_id
         assert result["data"].get(CONF_PEER_CERT) in (None, fake.cert_pem)
         assert "kdeconnect.battery" in result["data"][CONF_CAPABILITIES]
