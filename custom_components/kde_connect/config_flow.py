@@ -230,12 +230,12 @@ class KdeConnectConfigFlow(ConfigFlow, domain=DOMAIN):
         await self._async_abort_progress_for_device(self._device_id)
         if self._peer.paired:
             return await self._async_create_entry()
-        # A peer that auto-accepted pairing may send the pair packet right
-        # after the identity; give it a moment before offering the pair step.
-        for _ in range(10):
-            if self._peer.paired:
-                break
-            await asyncio.sleep(0.1)
+        # Give an auto-accepted pair packet a moment, then actively pair. The
+        # user is already in the config flow, so a request here is expected.
+        await asyncio.sleep(0.3)
+        if not self._peer.paired:
+            with contextlib.suppress(ProtocolError):
+                await self._peer.request_pair()
         if self._peer.paired:
             return await self._async_create_entry()
         return await self.async_step_pair()

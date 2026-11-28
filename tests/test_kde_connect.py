@@ -588,6 +588,7 @@ async def test_notification_service_and_ping_send(
 
         peer = manager.peers[fake.device_id]
         assert await peer.ping() is None
+        await asyncio.sleep(0.2)
         assert [p for p in fake.received if p["type"] == PACKET_TYPE_PING]
 
 
