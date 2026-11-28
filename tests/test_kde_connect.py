@@ -792,7 +792,7 @@ async def test_config_flow_user_step_completes_real_handshake(
         )
         assert result["step_id"] == "user"
         result = await hass.config_entries.flow.async_configure(
-            result["flow_id"], {"host": "127.0.0.1", "tcp_port": fake.port}
+            result["flow_id"], {"action": "manual", "host": "127.0.0.1", "tcp_port": fake.port}
         )
         assert result["type"] is FlowResultType.CREATE_ENTRY, result
         assert result["data"][CONF_DEVICE_ID] == fake.device_id
