@@ -85,6 +85,18 @@ def _no_lan_udp_discovery(monkeypatch: Any) -> None:
     )
 
 
+# What peers must be able to receive from HA (HA -> peer direction).
+FAKE_INCOMING_CAPABILITIES = [
+    "kdeconnect.ping",
+    "kdeconnect.notification",
+    "kdeconnect.notification.request",
+    "kdeconnect.notification.reply",
+    "kdeconnect.sms.request",
+    "kdeconnect.findmyphone.request",
+    "kdeconnect.mpris.request",
+    "kdeconnect.runcommand",
+]
+
 # What the fake device advertises in its encrypted identity packet.
 FAKE_OUTGOING_CAPABILITIES = [
     "kdeconnect.battery",
@@ -332,6 +344,7 @@ class FakeDevice:
             self.device_id,
             self.device_name,
             device_type="android",
+            incoming_capabilities=FAKE_INCOMING_CAPABILITIES,
             outgoing_capabilities=FAKE_OUTGOING_CAPABILITIES,
         )
 

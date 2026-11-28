@@ -16,6 +16,7 @@ Trust model (peer.py): peer certificate CN must equal deviceId; a pinned cert
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import logging
 from typing import Any
@@ -227,6 +228,14 @@ class KdeConnectConfigFlow(ConfigFlow, domain=DOMAIN):
         # Abort duplicate in-progress discovery flows for the same device so
         # a manual/user flow is not rejected as "already in progress".
         await self._async_abort_progress_for_device(self._device_id)
+        if self._peer.paired:
+            return await self._async_create_entry()
+        # A peer that auto-accepted pairing may send the pair packet right
+        # after the identity; give it a moment before offering the pair step.
+        for _ in range(10):
+            if self._peer.paired:
+                break
+            await asyncio.sleep(0.1)
         if self._peer.paired:
             return await self._async_create_entry()
         return await self.async_step_pair()

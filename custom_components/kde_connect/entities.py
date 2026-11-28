@@ -180,7 +180,7 @@ class KdeBatteryChargingEntity(KdeEntityBase, BinarySensorEntity):
 class KdeNotificationsReceivedEntity(KdeEntityBase, SensorEntity):
     """Counter of notifications received via kdeconnect.notification pushes."""
 
-    _attr_entity_registry_enabled_default = False
+    _attr_entity_registry_enabled_default = True
     entity_description: SensorEntityDescription
 
     def __init__(self, peer: KdePeer, state: DeviceState) -> None:

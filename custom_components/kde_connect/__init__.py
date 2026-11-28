@@ -103,7 +103,7 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 # Service name -> wire capability string that must be present in
 # peer.capabilities (the peer's incoming packet-type names) to allow the call.
 SERVICE_CAPABILITIES: dict[str, str] = {
-    SERVICE_SEND_SMS: protocol.CAPABILITY_SMS,
+    SERVICE_SEND_SMS: protocol.CAPABILITY_SMS_REQUEST,
     SERVICE_SEND_NOTIFICATION: protocol.CAPABILITY_NOTIFICATION,
     SERVICE_REQUEST_NOTIFICATIONS: protocol.CAPABILITY_NOTIFICATION,
     SERVICE_CANCEL_NOTIFICATION: protocol.CAPABILITY_NOTIFICATION,
@@ -658,18 +658,8 @@ class KdeConnectManager:
         if paired:
             self._clear_pairing_issues(device_id)
             return
-        name = self._device_name_for(device_id)
-        ir.async_create_issue(
-            self.hass,
-            DOMAIN,
-            f"pairing_pending_{device_id}",
-            is_fixable=False,
-            is_persistent=False,
-            severity=ir.IssueSeverity.WARNING,
-            translation_key="pairing_pending",
-            translation_placeholders={"device_name": name},
-            data={"device_id": device_id},
-        )
+        # Unpaired peers stay unavailable; no repair issue is needed here.
+        # An incoming pair request gets its own issue via _on_pair_request.
 
     def _clear_pairing_issues(self, device_id: str) -> None:
         ir.async_delete_issue(self.hass, DOMAIN, f"pairing_pending_{device_id}")
