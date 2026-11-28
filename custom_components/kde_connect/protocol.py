@@ -904,10 +904,9 @@ async def upgrade_tls(
     transport = writer.transport
     transport.pause_reading()
     transport.set_protocol(ssl_protocol)
-    if leftover:
-        feed_cb = loop.call_soon(ssl_protocol._incoming.write, leftover)
-    else:
-        feed_cb = None
+    feed_cb = (
+        loop.call_soon(ssl_protocol._incoming.write, leftover) if leftover else None
+    )
     conmade_cb = loop.call_soon(ssl_protocol.connection_made, transport)
     resume_cb = loop.call_soon(transport.resume_reading)
     try:

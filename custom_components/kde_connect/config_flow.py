@@ -317,7 +317,7 @@ class KdeConnectConfigFlow(ConfigFlow, domain=DOMAIN):
                     vol.Required("action", default="select"): vol.In(
                         {"select": "Use a discovered device", "scan": "Scan again", "manual": "Enter host manually"}
                     ),
-                    vol.Optional("device"): vol.In(dict(zip(self._scan_device_ids, device_options))),
+                    vol.Optional("device"): vol.In(dict(zip(self._scan_device_ids, device_options, strict=True))),
                     vol.Optional(CONF_HOST): str,
                     vol.Optional(CONF_TCP_PORT, default=UDP_PORT): int,
                 }
