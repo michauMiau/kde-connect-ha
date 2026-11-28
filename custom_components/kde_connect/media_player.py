@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import math
 from collections.abc import Callable
 from datetime import datetime
@@ -11,6 +12,8 @@ from homeassistant.components.media_player import (
     MediaPlayerEntity,
     MediaPlayerEntityFeature,
     MediaPlayerState,
+    MediaType,
+    RepeatMode,
 )
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
@@ -74,6 +77,10 @@ class KdeMprisMediaPlayer(KdeEntityBase, MediaPlayerEntity):
             features |= MediaPlayerEntityFeature.VOLUME_SET
         if len(self._state.mpris_players) > 1:
             features |= MediaPlayerEntityFeature.SELECT_SOURCE
+        if "shuffle" in player:
+            features |= MediaPlayerEntityFeature.SHUFFLE_SET
+        if "loopStatus" in player:
+            features |= MediaPlayerEntityFeature.REPEAT_SET
         return features
 
     @property
@@ -103,6 +110,42 @@ class KdeMprisMediaPlayer(KdeEntityBase, MediaPlayerEntity):
             # missing position would render as NaN:NaN.
             return 0 if self._player.get("isPlaying") else None
         return int(pos // 1000)
+
+    @property
+    def media_content_type(self) -> MediaType | None:
+        player = self._player
+        if player.get("title") or player.get("artist") or player.get("album"):
+            return MediaType.MUSIC
+        return None
+
+    @property
+    def app_name(self) -> str | None:
+        return self._state.mpris_current_player
+
+    @property
+    def entity_picture(self) -> str | None:
+        art = self._state.mpris_album_art
+        if not art:
+            return None
+        mime = self._state.mpris_album_art_type or "image/jpeg"
+        encoded = base64.b64encode(art).decode("ascii")
+        return f"data:{mime};base64,{encoded}"
+
+    @property
+    def shuffle(self) -> bool | None:
+        value = self._player.get("shuffle")
+        return bool(value) if value is not None else None
+
+    @property
+    def repeat(self) -> RepeatMode | None:
+        status = str(self._player.get("loopStatus") or "").lower()
+        if status == "track":
+            return RepeatMode.ONE
+        if status == "playlist":
+            return RepeatMode.ALL
+        if status in ("none", ""):
+            return RepeatMode.OFF
+        return None
 
     @property
     def media_position_updated_at(self) -> datetime | None:
@@ -147,6 +190,17 @@ class KdeMprisMediaPlayer(KdeEntityBase, MediaPlayerEntity):
 
     async def async_set_volume_level(self, volume: float) -> None:
         await self._peer.mpris_set_volume(int(volume * 100))
+
+    async def async_set_shuffle(self, shuffle: bool) -> None:
+        await self._peer.mpris_set_shuffle(shuffle)
+
+    async def async_set_repeat(self, repeat: RepeatMode) -> None:
+        status = {
+            RepeatMode.OFF: "None",
+            RepeatMode.ONE: "Track",
+            RepeatMode.ALL: "Playlist",
+        }.get(repeat, "None")
+        await self._peer.mpris_set_loop_status(status)
 
     async def async_select_source(self, source: str) -> None:
         await self._peer.mpris_set_player(source)

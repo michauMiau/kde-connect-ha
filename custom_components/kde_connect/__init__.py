@@ -75,6 +75,7 @@ from .const import (
     SERVICE_PAIR,
     SERVICE_PING,
     SERVICE_REQUEST_NOTIFICATIONS,
+    SERVICE_RUN_COMMAND,
     SERVICE_SEND_NOTIFICATION,
     SERVICE_SEND_SMS,
     SERVICE_UNPAIR,
@@ -224,6 +225,7 @@ class KdeConnectManager:
         self.peers: dict[str, KdePeer] = {}
         self.device_entries: dict[str, str] = {}  # device_id -> entry_id
         self._reconnect: dict[str, asyncio.Task[None]] = {}
+        self._reconnect_wake: dict[str, asyncio.Event] = {}
         self._server: asyncio.Server | None = None
         self._stopped = False
 
@@ -478,6 +480,59 @@ class KdeConnectManager:
         }
         self.hass.bus.async_fire(EVENT_DEVICE_DISCOVERED, data)
 
+    # ----------------------------------------------------------- discovery
+    @callback
+    def _on_device_discovered(self, event: Event) -> None:
+        """Apply a UDP identity announcement from a configured peer.
+
+        KDE Connect broadcasts its current address and TCP port when it starts
+        or changes networks. Use that to update the stored address and wake the
+        reconnect loop immediately instead of waiting for exponential backoff.
+        """
+        data = event.data if isinstance(event.data, dict) else {}
+        device_id = str(data.get("device_id") or "")
+        peer = self.peers.get(device_id)
+        host = data.get("host")
+        port = data.get("tcp_port")
+        if peer is None or not host or port is None:
+            return
+        self.hass.async_create_task(self._apply_discovered_address(device_id, host, port))
+
+    async def _apply_discovered_address(
+        self, device_id: str, host: str, port: Any
+    ) -> None:
+        peer = self.peers.get(device_id)
+        if peer is None:
+            return
+        try:
+            port_int = int(port)
+        except (TypeError, ValueError):
+            return
+        if not await peer.update_address(str(host), port_int):
+            return
+        entry_id = self.device_entries.get(device_id)
+        try:
+            entry = (
+                self.hass.config_entries.async_get_entry(entry_id)
+                if entry_id is not None
+                else None
+            )
+            if entry is not None:
+                self.hass.config_entries.async_update_entry(
+                    entry,
+                    data={**entry.data, CONF_HOST: str(host), CONF_TCP_PORT: port_int},
+                )
+        except (AttributeError, KeyError, ValueError, OSError):
+            _LOGGER.debug(
+                "could not persist discovered address for %s", device_id, exc_info=True
+            )
+        _LOGGER.info(
+            "KDE Connect peer %s announced at %s:%s", peer.device_name, host, port_int
+        )
+        wake = self._reconnect_wake.get(entry_id or "")
+        if wake is not None and not peer.connected:
+            wake.set()
+
     # -------------------------------------------------------------- reconnect
     async def _async_reconnect_loop(self, entry_id: str, peer: KdePeer) -> None:
         """Reconnect a lost peer session with exponential backoff.
@@ -487,6 +542,7 @@ class KdeConnectManager:
         """
         wake = asyncio.Event()
         wake.set()
+        self._reconnect_wake[entry_id] = wake
 
         def _watch() -> None:
             if not peer.connected:
@@ -505,18 +561,33 @@ class KdeConnectManager:
                     wake.clear()
                     await wake.wait()
                     continue
-                await asyncio.sleep(delay)
+                # Interruptible backoff: a UDP announcement wakes us instantly.
+                try:
+                    wake.clear()
+                    await asyncio.wait_for(wake.wait(), timeout=delay)
+                    continue
+                except TimeoutError:
+                    pass
                 if peer.connected or self._stopped or entry_id not in self.device_entries:
                     continue
                 try:
                     await peer.connect()
                 except protocol.ProtocolError:
                     _LOGGER.debug("KDE Connect reconnect to %s failed", peer.device_id)
+                    # Refresh the peer's current TCP port the way KDE Connect
+                    # does: ask the host with a unicast UDP identity probe.
+                    if self.discovery is not None and peer.host:
+                        info = await self.discovery.async_probe(peer.host, 1.0)
+                        if info and info.get("tcp_port"):
+                            await self._apply_discovered_address(
+                                peer.device_id, peer.host, info["tcp_port"]
+                            )
                     delay = min(delay * 2, RECONNECT_MAX_DELAY)
                     self._sync_pairing_issue(peer.device_id)
                     continue
                 delay = RECONNECT_MIN_DELAY
         finally:
+            self._reconnect_wake.pop(entry_id, None)
             peer.state.remove_listener(_watch)
 
     @callback
@@ -756,6 +827,7 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
         await manager.stop()
 
     hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, _on_ha_stop)
+    hass.bus.async_listen(EVENT_DEVICE_DISCOVERED, manager._on_device_discovered)
     hass.bus.async_listen(EVENT_PAIR_CHANGED, manager._on_pair_changed)
     hass.bus.async_listen(EVENT_PAIR_REQUEST, manager._on_pair_request)
 
@@ -865,6 +937,11 @@ def _register_services(hass: HomeAssistant, manager: KdeConnectManager) -> None:
         _require_ready(manager, peer, SERVICE_PING)
         await _await_peer(peer.ping(), peer)
 
+    async def run_command(call: ServiceCall) -> None:
+        peer = manager.peer_for_call(call)
+        _require_ready(manager, peer, SERVICE_RUN_COMMAND, require_paired=False)
+        await _await_peer(peer.run_local_command(str(call.data["key"])), peer)
+
     hass.services.async_register(
         DOMAIN,
         SERVICE_SEND_NOTIFICATION,
@@ -921,4 +998,10 @@ def _register_services(hass: HomeAssistant, manager: KdeConnectManager) -> None:
     )
     hass.services.async_register(
         DOMAIN, SERVICE_PING, ping, schema=_schema({})
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_RUN_COMMAND,
+        run_command,
+        schema=_schema({vol.Required("key"): str}),
     )

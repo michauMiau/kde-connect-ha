@@ -98,3 +98,14 @@ ping:
     entity:
       integration: kde_connect
   fields: {}
+run_command:
+  target:
+    entity:
+      integration: kde_connect
+  fields:
+    key:
+      required: true
+      selector:
+        text:
+      name: Command key
+      description: Key from the entry's local command options.

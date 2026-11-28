@@ -77,6 +77,7 @@ SERVICE_PAIR: Final = "pair"
 SERVICE_ACCEPT_PAIR: Final = "accept_pair"
 SERVICE_UNPAIR: Final = "unpair"
 SERVICE_PING: Final = "ping"
+SERVICE_RUN_COMMAND: Final = "run_command"
 
 DISCOVERY_KEY: Final = "device_id"
 

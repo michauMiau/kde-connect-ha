@@ -73,6 +73,8 @@ class DeviceState:
     mpris_players: dict[str, dict[str, Any]] = field(default_factory=dict)
     mpris_current_player: str | None = None
     mpris_position_updated_at: datetime | None = None
+    mpris_album_art: bytes | None = None
+    mpris_album_art_type: str | None = None
 
     _listeners: list[Callable[[], None]] = field(default_factory=list, repr=False)
 

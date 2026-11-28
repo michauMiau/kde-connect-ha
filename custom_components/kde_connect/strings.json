@@ -174,6 +174,10 @@
     "ping": {
       "name": "Send ping",
       "description": "Sends a ping to the device (one-way; the device shows a notification)."
+    },
+    "run_command": {
+      "name": "Run local command",
+      "description": "Runs a configured local command on the Home Assistant host and emits kdeconnect_command_output."
     }
   }
 }

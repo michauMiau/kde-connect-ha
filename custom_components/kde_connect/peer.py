@@ -138,6 +138,19 @@ MAX_PAYLOAD_BYTES = 16 * 1024 * 1024
 _NOTIFICATION_KEEP = 20
 
 
+def _image_mime(data: bytes) -> str:
+    """Guess the MIME type of a binary album-art payload."""
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data.startswith(b"GIF8"):
+        return "image/gif"
+    if data.startswith(b"RIFF") and data[8:12] == b"WEBP":
+        return "image/webp"
+    return "image/jpeg"
+
+
 def _coerce_int(value: Any) -> int | None:
     """Coerce an MPRIS numeric field, rejecting NaN/inf and bad types."""
     if isinstance(value, bool):
@@ -228,6 +241,27 @@ class KdePeer:
     def device_type(self) -> str | None:
         """Remote peer deviceType, e.g. android/desktop."""
         return self._device_type
+
+    @property
+    def host(self) -> str | None:
+        """Configured/last-known peer address."""
+        return self._host
+
+    @property
+    def tcp_port(self) -> int | None:
+        """Configured/last-known peer TCP port."""
+        return self._tcp_port
+
+    async def update_address(self, host: str, tcp_port: int) -> bool:
+        """Apply a freshly discovered peer address (UDP identity broadcast)."""
+        host = str(host)
+        tcp_port = int(tcp_port)
+        if not host or not 1 <= tcp_port <= 65535:
+            return False
+        changed = (host, tcp_port) != (self._host, self._tcp_port)
+        self._host = host
+        self._tcp_port = tcp_port
+        return changed
 
     @property
     def capabilities(self) -> set[str]:
@@ -824,6 +858,9 @@ class KdePeer:
             for key, command in self._local_commands.items()
         }
         await self._send(make_command_list_packet(commands, can_add_command=True))
+        _LOGGER.debug(
+            "advertised %d local command(s) to %s", len(commands), self._device_id
+        )
 
     # ------------------------------------------------------------------ inbound
 
@@ -873,12 +910,17 @@ class KdePeer:
         if packet.get("payloadSize") and packet.get("payloadTransferInfo"):
             payload = await self._fetch_payload(packet)
             if payload is not None:
-                try:
-                    extra = json.loads(payload.decode("utf-8"))
-                except (UnicodeDecodeError, json.JSONDecodeError):
-                    extra = None
-                if isinstance(extra, dict):
-                    body.update(extra)
+                if pkt_type == PACKET_TYPE_MPRIS and body.get("transferringAlbumArt"):
+                    self.state.mpris_album_art = payload
+                    self.state.mpris_album_art_type = _image_mime(payload)
+                    self.state.notify_changed()
+                else:
+                    try:
+                        extra = json.loads(payload.decode("utf-8"))
+                    except (UnicodeDecodeError, json.JSONDecodeError):
+                        extra = None
+                    if isinstance(extra, dict):
+                        body.update(extra)
 
         self.state.last_seen = datetime.now(UTC)
         if pkt_type in (PACKET_TYPE_RUNCOMMAND, PACKET_TYPE_MPRIS):
@@ -1061,6 +1103,7 @@ class KdePeer:
 
     async def _handle_runcommand_request(self, body: dict[str, Any]) -> None:
         """Peer asks HA to re-send its command list or to run a local command."""
+        _LOGGER.debug("runcommand request %r from %s", body, self._device_id)
         if not self._paired:
             _LOGGER.debug("refusing runcommand from unpaired peer %s", self._device_id)
             return
@@ -1210,8 +1253,6 @@ class KdePeer:
     # ------------------------------------------------------------------ mpris
 
     def _handle_mpris(self, body: dict[str, Any]) -> None:
-        if body.get("transferringAlbumArt"):
-            return
         if "playerList" in body:
             players = body.get("playerList") or []
             if not isinstance(players, list):
@@ -1310,6 +1351,28 @@ class KdePeer:
             build_packet(
                 PACKET_TYPE_MPRIS_REQUEST,
                 {"player": player, "setVolume": max(0, min(100, int(volume)))},
+            )
+        )
+
+    async def mpris_set_shuffle(self, shuffle: bool) -> None:
+        await self._send_plugin(
+            build_packet(
+                PACKET_TYPE_MPRIS_REQUEST,
+                {
+                    "player": self.state.mpris_current_player,
+                    "setShuffle": bool(shuffle),
+                },
+            )
+        )
+
+    async def mpris_set_loop_status(self, status: str) -> None:
+        await self._send_plugin(
+            build_packet(
+                PACKET_TYPE_MPRIS_REQUEST,
+                {
+                    "player": self.state.mpris_current_player,
+                    "setLoopStatus": status,
+                },
             )
         )
 

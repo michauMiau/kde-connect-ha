@@ -10,9 +10,9 @@ Also check out [KOSPEL PPE4 for Home Assistant](https://github.com/michauMiau/pp
 
 - Full KDE Connect protocol v8: UDP listen/probe, TCP sessions, plaintext packet + TLS (KDE's inverted TLS roles), encrypted identity, pairing trust-on-first-use
 - **Sensors**: battery charge, charging state, battery quantity; device availability
-- **Media player**: MPRIS remote control of the device's active player (play/pause/next/previous/seek/volume/source)
+- **Media player**: MPRIS remote control of the device's active player (play/pause/next/previous/seek/volume/source/shuffle/repeat), album art and track info
 - **Run commands**: HA acts as the desktop side — define `key=command` lines in the entry options, enable execution, and trigger them from KDE Connect on the device. Each configured command also gets a HA **button** that runs it locally (output is emitted as a `kdeconnect_command_output` event).
-- **Services**: send notification, cancel notification, request notifications, notification reply, SMS, find-my-phone, ping, pair, accept_pair, unpair
+- **Services**: send notification, cancel notification, request notifications, notification reply, SMS, find-my-phone, ping, pair, accept_pair, unpair, run_command
 - **Events**: device discovered, pair request, battery change, ping, notifications, SMS, command output
 
 ## Installation
@@ -46,12 +46,17 @@ To run commands on the Home Assistant host from the device, open the entry's
 **Options**, add `key=command` lines and enable *Allow the device to run local
 commands*. Each line also creates a `button.<key>` entity in HA that runs the
 command locally; its stdout/stderr/exit code are emitted as
-`kdeconnect_command_output` events for automations.
+`kdeconnect_command_output` events for automations. The `kde_connect.run_command`
+service (field `key`) runs the same command from an automation or Developer Tools.
 
 If a device shows as unavailable, pairing is not confirmed. Call the
 `kde_connect.pair` service (target the device) and accept the request in KDE
 Connect on the device; `kde_connect.unpair` tears it down. Pairing state is
 stored on the entry, so reloads keep entities available.
+
+A device that disappears and returns is rediscovered the KDE Connect way: the
+integration listens for UDP identity announcements, updates the stored address
+and TCP port, and reconnects immediately (with a unicast UDP probe as fallback).
 
 Device-initiated pairing requests are auto-accepted by default. Disable
 *Automatically accept pairing requests from the device* in the entry options to

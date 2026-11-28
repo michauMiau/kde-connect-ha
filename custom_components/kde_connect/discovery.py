@@ -9,6 +9,7 @@ but never auto-start config flows.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 from typing import Any
 
@@ -65,6 +66,12 @@ class KdeConnectDiscovery:
 
         self._transport = transport
         _LOGGER.info("KDE Connect UDP discovery listener bound on port %s", UDP_PORT)
+        # KDE Connect announces itself over UDP when it starts (and on network
+        # changes) so already-paired peers can find us again after a restart.
+        packet = self._announce_packet()
+        if packet is not None:
+            with contextlib.suppress(OSError):
+                transport.sendto(packet, ("255.255.255.255", UDP_PORT))
 
     async def async_stop(self) -> None:
         self._started = False
@@ -111,23 +118,6 @@ class KdeConnectDiscovery:
 
     @callback
     def _async_handle_identity(self, device_id: str, host: str, body: dict[str, Any]) -> None:
-        future = self._pending_probes.pop(host, None)
-        if future is not None and not future.done():
-            future.set_result(
-                {
-                    "device_id": device_id,
-                    "device_name": str(body.get("deviceName", "")),
-                    "tcp_port": _tcp_port(body.get("tcpPort")),
-                    "protocol_version": int(body.get("protocolVersion", PROTOCOL_VERSION)),
-                }
-            )
-            return
-
-        now = self._hass.loop.time()
-        if device_id in self._last_seen and now - self._last_seen[device_id] < _RATE_LIMIT:
-            return
-        self._last_seen[device_id] = now
-
         data: dict[str, Any] = {
             "device_id": device_id,
             "host": host,
@@ -135,6 +125,17 @@ class KdeConnectDiscovery:
             "tcp_port": _tcp_port(body.get("tcpPort")),
             "protocol_version": int(body.get("protocolVersion", PROTOCOL_VERSION)),
         }
+        future = self._pending_probes.pop(host, None)
+        if future is not None and not future.done():
+            future.set_result(dict(data))
+
+        now = self._hass.loop.time()
+        # Configured peers need prompt announcements to reconnect after coming
+        # back online; use a much shorter window than for unknown devices.
+        window = 2.0 if device_id in self._manager.peers else _RATE_LIMIT
+        if device_id in self._last_seen and now - self._last_seen[device_id] < window:
+            return
+        self._last_seen[device_id] = now
         self._hass.bus.async_fire(EVENT_DEVICE_DISCOVERED, data)
 
     async def async_probe(self, host: str, timeout: float) -> dict[str, Any] | None:
