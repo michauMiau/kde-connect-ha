@@ -371,6 +371,11 @@ class KdePeer:
             raise HandshakeError(f"peer {host}:{port} disconnected before encrypted identity") from err
         self._consume_peer_identity(peer_identity)
 
+        # Reset per-session pairing probe state; paired itself persists.
+        self._pair_rejected = False
+        self._pending_pair_request = None
+        self._pair_event.clear()
+
         self._connected = True
         self.state.last_seen = datetime.now(UTC)
         self.state.notify_changed()
@@ -383,10 +388,14 @@ class KdePeer:
         if self._paired and PACKET_TYPE_RUNCOMMAND in self.send_capabilities:
             with contextlib.suppress(HandshakeError, ProtocolError, TimeoutError, OSError):
                 await self.send_command_list()
-        if not self._paired_known:
+        if not self._paired and not self._pair_rejected and not self._pending_pair_request:
             scheduler = getattr(self._hass, "async_create_task", None)
             if scheduler is not None:
                 scheduler(self._detect_paired())
+
+    async def recheck_pairing(self) -> None:
+        """Re-run legacy pairing detection (e.g. after reconnect/discovery)."""
+        await self._detect_paired()
 
     async def _detect_paired(self) -> None:
         """Legacy entries: infer pairing from a paired-only probe.
@@ -396,8 +405,10 @@ class KdePeer:
         paired peer answers with plugin data. Mark paired only on a positive
         response, otherwise leave the peer unpaired.
         """
-        if self._paired or not self._connected or self._pending_pair_request:
+        if self._paired:
             return
+        # Do not set _paired_known upfront: a failed probe must not latch the
+        # peer as unpaired forever; discovery/inbound packets retry it.
         self._pair_probe_event.clear()
         probes: list[dict[str, Any]] = []
         if PACKET_TYPE_RUNCOMMAND_REQUEST in self.capabilities:
@@ -421,14 +432,26 @@ class KdePeer:
                 "KDE Connect peer %s did not confirm pairing", self._device_id
             )
             return
-        if self._pair_rejected or not self._connected:
-            return
+        self._probe_confirms_paired()
+
+    def _probe_confirms_paired(self) -> bool:
+        """Mark paired when a probe got a positive, unrejected answer."""
+        if (
+            self._paired
+            or self._pair_rejected
+            or self._pending_pair_request
+            or not self._connected
+        ):
+            return False
         self._paired = True
         self._paired_known = True
         self.state.notify_changed()
         _LOGGER.info("KDE Connect peer %s confirmed as paired", self._device_id)
         self._fire(EVENT_PAIR_CHANGED, {"device_id": self._device_id, "paired": True})
-        await self._refresh_plugin_state()
+        scheduler = getattr(self._hass, "async_create_task", None)
+        if scheduler is not None:
+            scheduler(self._refresh_plugin_state())
+        return True
 
     async def _refresh_plugin_state(self) -> None:
         """Ask the peer for run-command list and MPRIS player list."""
@@ -516,6 +539,11 @@ class KdePeer:
             raise HandshakeError(f"peer disconnected before encrypted identity: {err}") from err
         self._consume_peer_identity(peer_identity)
 
+        # Reset per-session pairing probe state; paired itself persists.
+        self._pair_rejected = False
+        self._pending_pair_request = None
+        self._pair_event.clear()
+
         self._connected = True
         self.state.last_seen = datetime.now(UTC)
         self.state.notify_changed()
@@ -528,7 +556,7 @@ class KdePeer:
         if self._paired and PACKET_TYPE_RUNCOMMAND in self.send_capabilities:
             with contextlib.suppress(HandshakeError, ProtocolError, TimeoutError, OSError):
                 await self.send_command_list()
-        if not self._paired_known:
+        if not self._paired and not self._pair_rejected and not self._pending_pair_request:
             scheduler = getattr(self._hass, "async_create_task", None)
             if scheduler is not None:
                 scheduler(self._detect_paired())
@@ -927,6 +955,7 @@ class KdePeer:
             # Correlated answer to the legacy pairing probe (command list or
             # MPRIS player list); unrelated packets do not prove pairing.
             self._pair_probe_event.set()
+            self._probe_confirms_paired()
 
         if pkt_type == PACKET_TYPE_IDENTITY:
             self._consume_peer_identity(packet)
@@ -997,6 +1026,8 @@ class KdePeer:
         pair = bool(body.get("pair"))
         if not pair:
             self._pair_rejected = True
+        else:
+            self._pair_rejected = False
         requested = pair and body.get("timestamp") is not None
         if requested:
             self._pending_pair_request = dict(body)

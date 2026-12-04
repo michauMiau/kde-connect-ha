@@ -532,6 +532,11 @@ class KdeConnectManager:
         wake = self._reconnect_wake.get(entry_id or "")
         if wake is not None and not peer.connected:
             wake.set()
+        if not peer.paired and peer.connected:
+            scheduler = getattr(self.hass, "async_create_task", None)
+            if scheduler is not None:
+                scheduler(peer.recheck_pairing())
+        self._sync_pairing_issue(device_id)
 
     # -------------------------------------------------------------- reconnect
     async def _async_reconnect_loop(self, entry_id: str, peer: KdePeer) -> None:
