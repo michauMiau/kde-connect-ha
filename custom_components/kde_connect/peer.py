@@ -435,13 +435,10 @@ class KdePeer:
         self._probe_confirms_paired()
 
     def _probe_confirms_paired(self) -> bool:
-        """Mark paired when a probe got a positive, unrejected answer."""
-        if (
-            self._paired
-            or self._pair_rejected
-            or self._pending_pair_request
-            or not self._connected
-        ):
+        """Mark paired when a probe got a positive answer."""
+        # A correlated runcommand/MPRIS answer is itself proof of pairing;
+        # only an in-progress pair request or a disconnected session blocks it.
+        if self._paired or self._pending_pair_request or not self._connected:
             return False
         self._paired = True
         self._paired_known = True
