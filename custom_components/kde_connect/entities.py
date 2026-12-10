@@ -47,6 +47,7 @@ from .const import (
     DOMAIN,
     PACKET_TYPE_BATTERY,
     PACKET_TYPE_NOTIFICATION,
+    PACKET_TYPE_RUNCOMMAND,
     PACKET_TYPE_SMS_MESSAGES,
 )
 
@@ -75,6 +76,7 @@ class DeviceState:
     mpris_position_updated_at: datetime | None = None
     mpris_album_art: bytes | None = None
     mpris_album_art_type: str | None = None
+    runcommand_commands: dict[str, str] = field(default_factory=dict)
 
     _listeners: list[Callable[[], None]] = field(default_factory=list, repr=False)
 
@@ -220,6 +222,34 @@ class KdeSmsUnreadEntity(KdeEntityBase, SensorEntity):
         return self._state.sms_unread_count
 
 
+class KdeRunCommandListEntity(KdeEntityBase, SensorEntity):
+    """List of run-commands this peer (and HA) can trigger."""
+
+    entity_description: SensorEntityDescription
+
+    def __init__(self, peer: KdePeer, state: DeviceState) -> None:
+        """Initialize the run-command list sensor."""
+        super().__init__(peer, state)
+        self.entity_description = RUN_COMMANDS_DESCRIPTION
+        self._attr_unique_id = f"{peer.device_id}-run_commands"
+
+    @property
+    def native_value(self) -> list[str] | None:
+        """Return the available command keys (peer first, then local)."""
+        keys = list(self._state.runcommand_commands) + list(
+            self._peer.local_command_keys()
+        )
+        return keys or None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return the full key -> command mapping for both sides."""
+        return {
+            "remote_commands": dict(self._state.runcommand_commands),
+            "local_commands": dict(self._peer.local_command_keys()),
+        }
+
+
 class KdePresenceEntity(KdeEntityBase, ScannerEntity):
     """Presence entity: home while the TLS link is open and paired.
 
@@ -277,6 +307,12 @@ SMS_UNREAD_DESCRIPTION = SensorEntityDescription(
     entity_category=EntityCategory.DIAGNOSTIC,
 )
 
+RUN_COMMANDS_DESCRIPTION = SensorEntityDescription(
+    key="run_commands",
+    icon="mdi:console",
+    entity_category=EntityCategory.DIAGNOSTIC,
+)
+
 PRESENCE_DESCRIPTION = ScannerEntityDescription(
     key="presence",
     entity_category=EntityCategory.DIAGNOSTIC,
@@ -310,6 +346,8 @@ def sensor_entities_for_peer(peer: KdePeer, state: DeviceState) -> list[SensorEn
         entities.append(KdeNotificationsReceivedEntity(peer, state))
     if PACKET_TYPE_SMS_MESSAGES in caps:
         entities.append(KdeSmsUnreadEntity(peer, state))
+    if PACKET_TYPE_RUNCOMMAND in caps or state.runcommand_commands or peer.local_command_keys():
+        entities.append(KdeRunCommandListEntity(peer, state))
     return entities
 
 

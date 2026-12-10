@@ -990,9 +990,11 @@ class KdePeer:
         elif pkt_type == PACKET_TYPE_RUNCOMMAND_REQUEST:
             await self._handle_runcommand_request(body)
         elif pkt_type == PACKET_TYPE_RUNCOMMAND:
-            # Desktop peers (kdeconnect-kde) request execution on the base
-            # packet type; Android uses kdeconnect.runcommand.request.
-            if body.get("key"):
+            if body.get("commandList") is not None:
+                self._handle_peer_command_list(body)
+            elif body.get("key"):
+                # Some peers request execution on the base packet type;
+                # Android uses kdeconnect.runcommand.request.
                 await self._handle_runcommand_request(body)
         elif pkt_type == PACKET_TYPE_RUNCOMMAND_OUTPUT:
             parsed = parse_runcommand(body)
@@ -1129,6 +1131,37 @@ class KdePeer:
             },
         )
 
+    def _handle_peer_command_list(self, body: dict[str, Any]) -> None:
+        """Store the command list a peer advertises (kdeconnect-kde server)."""
+        raw = body.get("commandList")
+        if isinstance(raw, str):
+            try:
+                commands = json.loads(raw)
+            except (json.JSONDecodeError, ValueError):
+                commands = None
+        else:
+            commands = raw
+        if isinstance(commands, dict):
+            mapping = {
+                str(key): str(value.get("command", "")) if isinstance(value, dict) else str(value)
+                for key, value in commands.items()
+            }
+            self.state.runcommand_commands = mapping
+            _LOGGER.debug(
+                "peer %s advertises %d run-commands: %s",
+                self._device_id, len(mapping), sorted(mapping),
+            )
+        self.state.notify_changed()
+
+    async def run_remote_command(self, key: str) -> bool:
+        """Ask the peer to run one of its configured run-commands."""
+        if not self._connected:
+            raise HandshakeError("peer session is not connected")
+        if PACKET_TYPE_RUNCOMMAND_REQUEST not in self.send_capabilities:
+            raise ProtocolError("peer does not support runcommand.request")
+        await self._send(make_command_request_packet({"key": key}))
+        return True
+
     async def _handle_runcommand_request(self, body: dict[str, Any]) -> None:
         """Peer asks HA to re-send its command list or to run a local command."""
         _LOGGER.debug("runcommand request %r from %s", body, self._device_id)
@@ -1260,6 +1293,10 @@ class KdePeer:
             },
         )
 
+    def local_command_keys(self) -> list[str]:
+        """Keys of this HA instance's configured local run-commands."""
+        return sorted(self._local_commands)
+
     async def run_local_command(self, key: str) -> bool:
         """Run one of this HA instance's configured commands locally."""
         command = self._local_commands.get(key)
@@ -1307,12 +1344,19 @@ class KdePeer:
                 "title",
                 "artist",
                 "album",
-                "albumArtUrl",
                 "url",
                 "loopStatus",
             ):
                 if key in body:
                     info[key] = body.get(key)
+            new_art_url = body.get("albumArtUrl")
+            if isinstance(new_art_url, str) and new_art_url:
+                previous = info.get("albumArtUrl")
+                info["albumArtUrl"] = new_art_url
+                if previous != new_art_url and self._connected and self._paired:
+                    scheduler = getattr(self._hass, "async_create_task", None)
+                    if scheduler is not None:
+                        scheduler(self.mpris_request_album_art(player, new_art_url))
             for key in (
                 "isPlaying",
                 "canPause",
@@ -1350,6 +1394,21 @@ class KdePeer:
             build_packet(
                 PACKET_TYPE_MPRIS_REQUEST,
                 {"player": player, "requestNowPlaying": True, "requestVolume": True},
+            )
+        )
+
+    async def mpris_request_album_art(self, player: str, album_art_url: str) -> None:
+        """Ask the peer to push album art for the given player.
+
+        kdeconnect-kde only sends art when the requested URL matches the
+        player's current ``mpris:artUrl`` and uses a ``file://`` scheme.
+        """
+        if not album_art_url:
+            return
+        await self._send_plugin(
+            build_packet(
+                PACKET_TYPE_MPRIS_REQUEST,
+                {"player": player, "albumArtUrl": album_art_url},
             )
         )
 

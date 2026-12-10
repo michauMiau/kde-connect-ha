@@ -935,7 +935,11 @@ def _register_services(hass: HomeAssistant, manager: KdeConnectManager) -> None:
     async def run_command(call: ServiceCall) -> None:
         peer = manager.peer_for_call(call)
         _require_ready(manager, peer, SERVICE_RUN_COMMAND, require_paired=False)
-        await _await_peer(peer.run_local_command(str(call.data["key"])), peer)
+        key = str(call.data["key"])
+        if key in peer.state.runcommand_commands:
+            await _await_peer(peer.run_remote_command(key), peer)
+        else:
+            await _await_peer(peer.run_local_command(key), peer)
 
     hass.services.async_register(
         DOMAIN,
