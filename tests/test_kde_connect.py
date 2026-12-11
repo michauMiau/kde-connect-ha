@@ -804,3 +804,16 @@ async def test_config_flow_user_step_completes_real_handshake(
         # finishes, so the entry is already loading — drain the setup here.
         await hass.async_block_till_done()
         assert entry.state is ConfigEntryState.LOADED
+
+
+def test_decode_packet_accepts_port_only_payload_transfer_info() -> None:
+    """KDE MPRIS album-art packets announce only 'port', not 'ip'."""
+    raw = (
+        b'{"id":1765474531000,"type":"kdeconnect.mpris",'
+        b'"body":{"player":"Firefox","albumArtUrl":"file:///tmp/art.png"},'
+        b'"payloadSize":1234,"payloadTransferInfo":{"port":5000}}\n'
+    )
+    packet = protocol.decode_packet(raw)
+    assert packet["type"] == "kdeconnect.mpris"
+    assert packet["payloadSize"] == 1234
+    assert packet["payloadTransferInfo"] == {"port": 5000}

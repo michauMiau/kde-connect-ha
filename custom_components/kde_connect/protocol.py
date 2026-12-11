@@ -189,12 +189,8 @@ def decode_packet(line: bytes | str) -> dict[str, Any]:
     ):
         raise ProtocolError("packet 'payloadSize' must be a non-negative integer")
     transfer_info = obj.get("payloadTransferInfo")
-    if transfer_info is not None and (
-        not isinstance(transfer_info, dict)
-        or "ip" not in transfer_info
-        or "port" not in transfer_info
-    ):
-        raise ProtocolError("packet 'payloadTransferInfo' needs ip and port")
+    if transfer_info is not None and not isinstance(transfer_info, dict):
+        raise ProtocolError("packet 'payloadTransferInfo' must be a JSON object")
     if packet_type == PACKET_TYPE_IDENTITY and len(raw) > MAX_IDENTITY_PACKET_SIZE:
         raise ProtocolError("identity packet exceeds size limit")
     packet = {"id": ident, "type": packet_type, "body": body}

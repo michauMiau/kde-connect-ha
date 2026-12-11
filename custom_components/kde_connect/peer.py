@@ -690,10 +690,14 @@ class KdePeer:
         size = packet.get("payloadSize")
         if not info or not size:
             return None
-        ip = str(info.get("ip"))
+        ip = info.get("ip")
         port = info.get("port")
         if not isinstance(port, int) or isinstance(port, bool) or not 1 <= port <= 65535:
             raise ProtocolError("payloadTransferInfo has an invalid port")
+        if ip is None:
+            ip = self._peer_addr
+        if not isinstance(ip, str) or not ip:
+            raise ProtocolError("payloadTransferInfo has no usable host")
         # Only accept the established peer's address (prevents SSRF to other
         # hosts on the LAN); loopback is allowed when the peer itself is local.
         local_peer = self._peer_addr in ("127.0.0.1", "::1")
