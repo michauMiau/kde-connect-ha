@@ -491,22 +491,54 @@ class KdeConnectManager:
         """
         data = event.data if isinstance(event.data, dict) else {}
         device_id = str(data.get("device_id") or "")
-        peer = self.peers.get(device_id)
         host = data.get("host")
         port = data.get("tcp_port")
-        if peer is None or not host or port is None:
+        if not device_id or not host or port is None:
             return
-        self.hass.async_create_task(self._apply_discovered_address(device_id, host, port))
+        self.hass.async_create_task(self._apply_discovered_address(device_id, str(host), port))
 
     async def _apply_discovered_address(
         self, device_id: str, host: str, port: Any
     ) -> None:
         peer = self.peers.get(device_id)
-        if peer is None:
-            return
+        entry_id = self.device_entries.get(device_id)
         try:
             port_int = int(port)
         except (TypeError, ValueError):
+            return
+        if not MIN_TCP_PORT <= port_int <= MAX_TCP_PORT:
+            return
+        if peer is None:
+            # A configured device in SETUP_RETRY has no live peer yet. Learn
+            # its current address from the UDP announcement so the next setup
+            # attempt connects to the new IP instead of the stale one. This is
+            # how KDE Connect itself follows devices that change networks.
+            entry = next(
+                (
+                    e
+                    for e in self.hass.config_entries.async_entries(DOMAIN)
+                    if str(e.data.get(CONF_DEVICE_ID)) == device_id
+                ),
+                None,
+            )
+            if entry is None:
+                return
+            if (
+                entry.data.get(CONF_HOST) == host
+                and entry.data.get(CONF_TCP_PORT) == port_int
+            ):
+                return
+            self.hass.config_entries.async_update_entry(
+                entry,
+                data={**entry.data, CONF_HOST: host, CONF_TCP_PORT: port_int},
+            )
+            _LOGGER.info(
+                "KDE Connect peer %s announced at %s:%s; retrying setup",
+                device_id,
+                host,
+                port_int,
+            )
+            await self.hass.config_entries.async_reload(entry.entry_id)
             return
         if not await peer.update_address(str(host), port_int):
             return

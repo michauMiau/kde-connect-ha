@@ -101,6 +101,7 @@ from .protocol import (
     encode_packet,
     load_certificate,
     make_command_list_packet,
+    make_command_list_request_packet,
     make_command_output_packet,
     make_command_request_packet,
     make_connection_packet,
@@ -388,6 +389,9 @@ class KdePeer:
         if self._paired and PACKET_TYPE_RUNCOMMAND in self.send_capabilities:
             with contextlib.suppress(HandshakeError, ProtocolError, TimeoutError, OSError):
                 await self.send_command_list()
+        if self._paired and PACKET_TYPE_RUNCOMMAND_REQUEST in self.send_capabilities:
+            with contextlib.suppress(HandshakeError, ProtocolError, TimeoutError, OSError):
+                await self._send(make_command_list_request_packet())
         if not self._paired and not self._pair_rejected and not self._pending_pair_request:
             scheduler = getattr(self._hass, "async_create_task", None)
             if scheduler is not None:
@@ -553,6 +557,9 @@ class KdePeer:
         if self._paired and PACKET_TYPE_RUNCOMMAND in self.send_capabilities:
             with contextlib.suppress(HandshakeError, ProtocolError, TimeoutError, OSError):
                 await self.send_command_list()
+        if self._paired and PACKET_TYPE_RUNCOMMAND_REQUEST in self.send_capabilities:
+            with contextlib.suppress(HandshakeError, ProtocolError, TimeoutError, OSError):
+                await self._send(make_command_list_request_packet())
         if not self._paired and not self._pair_rejected and not self._pending_pair_request:
             scheduler = getattr(self._hass, "async_create_task", None)
             if scheduler is not None:

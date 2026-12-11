@@ -95,6 +95,7 @@ FAKE_INCOMING_CAPABILITIES = [
     "kdeconnect.findmyphone.request",
     "kdeconnect.mpris.request",
     "kdeconnect.runcommand",
+    "kdeconnect.runcommand.request",
 ]
 
 # What the fake device advertises in its encrypted identity packet.
@@ -298,6 +299,17 @@ class FakeDevice:
         ):
             # Device-side user accept: answer without timestamp.
             await self._send_packet(writer, protocol.make_pair_accept())
+        elif (
+            packet_type == "kdeconnect.runcommand.request"
+            and self.auto_pair
+            and packet.get("body", {}).get("requestCommandList")
+        ):
+            await self._send_packet(
+                writer,
+                protocol.make_command_list_packet(
+                    {"lock": {"name": "Lock", "command": "loginctl lock-session"}}
+                ),
+            )
         elif packet.get("payloadSize") and packet.get("payloadTransferInfo"):
             await self._fetch_payload(packet)
 
@@ -521,6 +533,17 @@ async def test_outbound_tls_handshake_creates_entities_and_persisted_identity(
 
         notifications = entity_id(entity_registry, Platform.SENSOR, f"{fake.device_id}-notifications")
         assert hass.states.get(notifications).state == "0"
+
+        # HA asks the peer for its run-command list on connect; the answer is
+        # stored and surfaced by the run_commands sensor (no more "unknown").
+        assert "lock" in peer.state.runcommand_commands
+        commands = entity_id(entity_registry, Platform.SENSOR, f"{fake.device_id}-run_commands")
+        command_state = hass.states.get(commands)
+        assert command_state is not None
+        assert "lock" in command_state.state
+        assert command_state.attributes["remote_commands"] == {
+            "lock": "loginctl lock-session"
+        }
 
         device = device_registry.async_get_device({(DOMAIN, fake.device_id)})
         assert device is not None
