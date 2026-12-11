@@ -265,6 +265,11 @@ class KdePeer:
         return changed
 
     @property
+    def commands(self) -> dict[str, str]:
+        """Run-commands the peer advertises (key -> command string)."""
+        return dict(self.state.runcommand_commands)
+
+    @property
     def capabilities(self) -> set[str]:
         """Union of packet types the peer advertises (both directions)."""
         if self._send_capabilities or self._receive_capabilities:
@@ -1158,9 +1163,11 @@ class KdePeer:
                 for key, value in commands.items()
             }
             self.state.runcommand_commands = mapping
-            _LOGGER.debug(
-                "peer %s advertises %d run-commands: %s",
-                self._device_id, len(mapping), sorted(mapping),
+            _LOGGER.info(
+                "KDE Connect peer %s advertises %d run-commands: %s",
+                self._device_id,
+                len(mapping),
+                sorted(mapping),
             )
         self.state.notify_changed()
 

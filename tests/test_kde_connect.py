@@ -545,6 +545,13 @@ async def test_outbound_tls_handshake_creates_entities_and_persisted_identity(
             "lock": "loginctl lock-session"
         }
 
+        # A button is created per command the peer advertised (v1.0.23
+        # regression: only local-command buttons were added).
+        remote_button = entity_id(
+            entity_registry, Platform.BUTTON, f"{fake.device_id}-remote_command-lock"
+        )
+        assert hass.states.get(remote_button) is not None
+
         device = device_registry.async_get_device({(DOMAIN, fake.device_id)})
         assert device is not None
         assert device.name == "Pixel 8"
