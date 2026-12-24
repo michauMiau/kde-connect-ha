@@ -830,7 +830,7 @@ async def _await_peer(coro: Any, peer: KdePeer) -> Any:
     """Run a peer method and translate wire errors into service errors."""
     try:
         return await coro
-    except (protocol.ProtocolError, OSError, TimeoutError) as err:
+    except (protocol.ProtocolError, OSError, TimeoutError, RuntimeError) as err:
         raise ServiceValidationError(
             f"kde_connect call failed for {peer.device_name}: {err}"
         ) from err
