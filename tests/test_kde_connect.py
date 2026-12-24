@@ -552,6 +552,10 @@ async def test_outbound_tls_handshake_creates_entities_and_persisted_identity(
         )
         assert hass.states.get(remote_button) is not None
 
+        # A ping button is created when the peer accepts kdeconnect.ping.
+        ping_button = entity_id(entity_registry, Platform.BUTTON, f"{fake.device_id}-ping")
+        assert hass.states.get(ping_button) is not None
+
         device = device_registry.async_get_device({(DOMAIN, fake.device_id)})
         assert device is not None
         assert device.name == "Pixel 8"

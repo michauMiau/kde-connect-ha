@@ -466,6 +466,9 @@ class KdePeer:
         if PACKET_TYPE_RUNCOMMAND in self.send_capabilities:
             with contextlib.suppress(HandshakeError, ProtocolError, TimeoutError, OSError):
                 await self.send_command_list()
+        if PACKET_TYPE_RUNCOMMAND_REQUEST in self.send_capabilities:
+            with contextlib.suppress(HandshakeError, ProtocolError, TimeoutError, OSError):
+                await self._send(make_command_list_request_packet())
         if PACKET_TYPE_MPRIS_REQUEST in self.send_capabilities:
             with contextlib.suppress(HandshakeError, ProtocolError, TimeoutError, OSError):
                 await self.mpris_request_player_list()

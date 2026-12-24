@@ -254,9 +254,12 @@ class KdePresenceEntity(KdeEntityBase, ScannerEntity):
     """Presence entity: home while the TLS link is open and paired.
 
     HA core has no ``SourceType.COMPUTER`` (verified 2026.2.3); ``ROUTER`` is
-    the closest presence source for a TCP peer connection.
+    the closest presence source for a TCP peer connection. ScannerEntity is
+    disabled by default in newer HA cores, so presence must opt in explicitly
+    or the location entity never appears.
     """
 
+    _attr_entity_registry_enabled_default = True
     entity_description: ScannerEntityDescription
 
     def __init__(self, peer: KdePeer, state: DeviceState) -> None:

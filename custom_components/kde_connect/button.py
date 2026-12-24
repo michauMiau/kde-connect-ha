@@ -9,7 +9,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 
 from . import _parse_local_commands
-from .const import CONF_LOCAL_COMMANDS, DOMAIN, PACKET_TYPE_RUNCOMMAND
+from .const import CONF_LOCAL_COMMANDS, DOMAIN, PACKET_TYPE_PING, PACKET_TYPE_RUNCOMMAND
 from .entities import DeviceState, KdeEntityBase
 
 
@@ -50,6 +50,22 @@ class KdePeerCommandButton(KdeEntityBase, ButtonEntity):
         await self._peer.run_remote_command(self._key)
 
 
+class KdePingButton(KdeEntityBase, ButtonEntity):
+    """Press to send a one-way ping to the peer."""
+
+    _attr_has_entity_name = True
+    _attr_icon = "mdi:bell"
+
+    def __init__(self, peer, state: DeviceState) -> None:
+        super().__init__(peer, state)
+        self._attr_name = "Ping"
+        self._attr_unique_id = f"{peer.device_id}-ping"
+
+    async def async_press(self) -> None:
+        """Send a ping packet to the peer."""
+        await self._peer.ping()
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: ConfigEntry,
@@ -63,6 +79,8 @@ async def async_setup_entry(
     entities: list[ButtonEntity] = []
     for device_id, peer in runtime["peers"].items():
         state = runtime["states"][device_id]
+        if PACKET_TYPE_PING in peer.send_capabilities:
+            entities.append(KdePingButton(peer, state))
         for key, command in commands.items():
             entities.append(KdeRunCommandButton(peer, state, key, command))
         if PACKET_TYPE_RUNCOMMAND in peer.capabilities:
