@@ -35,7 +35,7 @@ async def async_setup_entry(
     for entity in entities:
         if not isinstance(entity, KdePresenceEntity):
             continue
-        entry_id = registry.async_get_entity_id("device_tracker", "device_tracker", entity.unique_id)
+        entry_id = registry.async_get_entity_id("device_tracker", DOMAIN, entity.unique_id)
         if entry_id is None:
             continue
         entry = registry.async_get(entry_id)

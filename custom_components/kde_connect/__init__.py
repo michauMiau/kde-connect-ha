@@ -745,13 +745,20 @@ class KdeConnectManager:
 
     def peer_for_entity(self, entity_id: str) -> KdePeer | None:
         """Peer belonging to an entity registry entry, if any."""
-        entity_entry = er.async_get(self.hass).async_get(entity_id)
-        if entity_entry is None or entity_entry.entry_id is None:
+        try:
+            entity_entry = er.async_get(self.hass).async_get(entity_id)
+            if entity_entry is None:
+                return None
+            config_entry_id = getattr(entity_entry, "entry_id", None)
+            if not config_entry_id:
+                return None
+            entry = self.hass.config_entries.async_get_entry(config_entry_id)
+            if entry is None or entry.domain != DOMAIN:
+                return None
+            return self.peers.get(str(entry.data.get(CONF_DEVICE_ID, "")))
+        except Exception:  # noqa: BLE001
+            _LOGGER.debug("peer_for_entity(%s) failed", entity_id, exc_info=True)
             return None
-        entry = self.hass.config_entries.async_get_entry(entity_entry.entry_id)
-        if entry is None or entry.domain != DOMAIN:
-            return None
-        return self.peers.get(str(entry.data.get(CONF_DEVICE_ID, "")))
 
     # ------------------------------------------------------- service targets
     def peer_for_call(self, call: ServiceCall) -> KdePeer:
