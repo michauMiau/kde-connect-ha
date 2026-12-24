@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 
 from homeassistant.components.device_tracker import ScannerEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.entity_registry import RegistryEntryDisabler
 
 from .const import DOMAIN
 from .entities import KdePresenceEntity, device_tracker_entities_for_peer
+
+_LOGGER = logging.getLogger(__name__)
 
 
 async def async_setup_entry(
@@ -35,10 +37,13 @@ async def async_setup_entry(
     for entity in entities:
         if not isinstance(entity, KdePresenceEntity):
             continue
-        entry_id = registry.async_get_entity_id("device_tracker", DOMAIN, entity.unique_id)
-        if entry_id is None:
-            continue
-        entry = registry.async_get(entry_id)
-        if entry is not None and entry.disabled_by == RegistryEntryDisabler.INTEGRATION:
-            registry.async_update_entity(entry_id, disabled_by=None)
+        try:
+            entry_id = registry.async_get_entity_id("device_tracker", DOMAIN, entity.unique_id)
+            if entry_id is None:
+                continue
+            entry = registry.async_get(entry_id)
+            if entry is not None and str(entry.disabled_by) == "integration":
+                registry.async_update_entity(entry_id, disabled_by=None)
+        except Exception:  # noqa: BLE001
+            _LOGGER.debug("presence re-enable failed", exc_info=True)
     return True
