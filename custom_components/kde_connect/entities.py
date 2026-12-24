@@ -262,6 +262,16 @@ class KdePresenceEntity(KdeEntityBase, ScannerEntity):
     _attr_entity_registry_enabled_default = True
     entity_description: ScannerEntityDescription
 
+    @property
+    def entity_registry_enabled_default(self) -> bool:
+        """Presence must be enabled by default.
+
+        ScannerEntity's own property computes enabled from the MAC address
+        (none here, and disabled-by-default in newer HA cores), so the
+        ``_attr_`` flag alone is ignored; override the property itself.
+        """
+        return True
+
     def __init__(self, peer: KdePeer, state: DeviceState) -> None:
         """Initialize the peer presence scanner."""
         super().__init__(peer, state)
