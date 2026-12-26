@@ -9,7 +9,13 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 
 from . import _parse_local_commands
-from .const import CONF_LOCAL_COMMANDS, DOMAIN, PACKET_TYPE_PING, PACKET_TYPE_RUNCOMMAND
+from .const import (
+    CONF_LOCAL_COMMANDS,
+    DOMAIN,
+    PACKET_TYPE_FIND_MY_PHONE_REQUEST,
+    PACKET_TYPE_PING,
+    PACKET_TYPE_RUNCOMMAND,
+)
 from .entities import DeviceState, KdeEntityBase
 
 
@@ -66,6 +72,22 @@ class KdePingButton(KdeEntityBase, ButtonEntity):
         await self._peer.ping()
 
 
+class KdeFindButton(KdeEntityBase, ButtonEntity):
+    """Press to make the peer ring and vibrate (find my phone)."""
+
+    _attr_has_entity_name = True
+    _attr_icon = "mdi:radar"
+
+    def __init__(self, peer, state: DeviceState) -> None:
+        super().__init__(peer, state)
+        self._attr_name = "Find"
+        self._attr_unique_id = f"{peer.device_id}-find"
+
+    async def async_press(self) -> None:
+        """Ask the peer to ring and vibrate."""
+        await self._peer.find_my_phone()
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: ConfigEntry,
@@ -81,6 +103,8 @@ async def async_setup_entry(
         state = runtime["states"][device_id]
         if PACKET_TYPE_PING in peer.send_capabilities:
             entities.append(KdePingButton(peer, state))
+        if PACKET_TYPE_FIND_MY_PHONE_REQUEST in peer.send_capabilities:
+            entities.append(KdeFindButton(peer, state))
         for key, command in commands.items():
             entities.append(KdeRunCommandButton(peer, state, key, command))
         if PACKET_TYPE_RUNCOMMAND in peer.capabilities:
