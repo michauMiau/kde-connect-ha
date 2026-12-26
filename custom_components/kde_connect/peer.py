@@ -212,6 +212,7 @@ class KdePeer:
         self._reader: asyncio.StreamReader | None = None
         self._writer: asyncio.StreamWriter | None = None
         self._loop_task: asyncio.Task[None] | None = None
+        self._refresh_task: asyncio.Task[None] | None = None
         self._closing = False
         self._connected = False
         self._paired = bool(peer_paired)
@@ -388,6 +389,9 @@ class KdePeer:
         self._loop_task = self._hass.async_create_background_task(
             self._read_loop(reader), "kde_connect_session", eager_start=True
         )
+        self._refresh_task = self._hass.async_create_background_task(
+            self._refresh_loop(), "kde_connect_command_refresh", eager_start=True
+        )
         if self._paired and PACKET_TYPE_MPRIS_REQUEST in self.send_capabilities:
             with contextlib.suppress(HandshakeError, ProtocolError, TimeoutError, OSError):
                 await self.mpris_request_player_list()
@@ -396,7 +400,7 @@ class KdePeer:
                 await self.send_command_list()
         if self._paired and PACKET_TYPE_RUNCOMMAND_REQUEST in self.send_capabilities:
             with contextlib.suppress(HandshakeError, ProtocolError, TimeoutError, OSError):
-                await self._send(make_command_list_request_packet())
+                await self._request_command_list()
         if not self._paired and not self._pair_rejected and not self._pending_pair_request:
             scheduler = getattr(self._hass, "async_create_task", None)
             if scheduler is not None:
@@ -459,6 +463,22 @@ class KdePeer:
             scheduler(self._refresh_plugin_state())
         return True
 
+    async def _request_command_list(self) -> None:
+        """Ask the peer for its command list (stamped for diagnostics)."""
+        self.state.last_command_list_request = datetime.now(UTC)
+        await self._send(make_command_list_request_packet())
+
+    async def _refresh_loop(self) -> None:
+        """Re-request the peer's command list every minute while connected."""
+        while self._connected and self._paired:
+            await asyncio.sleep(60)
+            if not self._connected or not self._paired:
+                return
+            if PACKET_TYPE_RUNCOMMAND_REQUEST not in self.send_capabilities:
+                continue
+            with contextlib.suppress(HandshakeError, ProtocolError, TimeoutError, OSError):
+                await self._request_command_list()
+
     async def _refresh_plugin_state(self) -> None:
         """Ask the peer for run-command list and MPRIS player list."""
         if not self._paired:
@@ -468,7 +488,7 @@ class KdePeer:
                 await self.send_command_list()
         if PACKET_TYPE_RUNCOMMAND_REQUEST in self.send_capabilities:
             with contextlib.suppress(HandshakeError, ProtocolError, TimeoutError, OSError):
-                await self._send(make_command_list_request_packet())
+                await self._request_command_list()
         if PACKET_TYPE_MPRIS_REQUEST in self.send_capabilities:
             with contextlib.suppress(HandshakeError, ProtocolError, TimeoutError, OSError):
                 await self.mpris_request_player_list()
@@ -559,6 +579,9 @@ class KdePeer:
         self._loop_task = self._hass.async_create_background_task(
             self._read_loop(reader), "kde_connect_session", eager_start=True
         )
+        self._refresh_task = self._hass.async_create_background_task(
+            self._refresh_loop(), "kde_connect_command_refresh", eager_start=True
+        )
         if self._paired and PACKET_TYPE_MPRIS_REQUEST in self.send_capabilities:
             with contextlib.suppress(HandshakeError, ProtocolError, TimeoutError, OSError):
                 await self.mpris_request_player_list()
@@ -567,7 +590,7 @@ class KdePeer:
                 await self.send_command_list()
         if self._paired and PACKET_TYPE_RUNCOMMAND_REQUEST in self.send_capabilities:
             with contextlib.suppress(HandshakeError, ProtocolError, TimeoutError, OSError):
-                await self._send(make_command_list_request_packet())
+                await self._request_command_list()
         if not self._paired and not self._pair_rejected and not self._pending_pair_request:
             scheduler = getattr(self._hass, "async_create_task", None)
             if scheduler is not None:
@@ -588,6 +611,9 @@ class KdePeer:
             task.cancel()
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await task
+        refresh_task, self._refresh_task = self._refresh_task, None
+        if refresh_task is not None and refresh_task is not asyncio.current_task():
+            refresh_task.cancel()
         writer, self._writer = self._writer, None
         self._reader = None
         if writer is not None:
@@ -1166,6 +1192,7 @@ class KdePeer:
                 for key, value in commands.items()
             }
             self.state.runcommand_commands = mapping
+            self.state.last_command_list_received = datetime.now(UTC)
             _LOGGER.info(
                 "KDE Connect peer %s advertises %d run-commands: %s",
                 self._device_id,

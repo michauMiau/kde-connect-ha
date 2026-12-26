@@ -77,6 +77,8 @@ class DeviceState:
     mpris_album_art: bytes | None = None
     mpris_album_art_type: str | None = None
     runcommand_commands: dict[str, str] = field(default_factory=dict)
+    last_command_list_request: datetime | None = None
+    last_command_list_received: datetime | None = None
 
     _listeners: list[Callable[[], None]] = field(default_factory=list, repr=False)
 
@@ -244,10 +246,15 @@ class KdeRunCommandListEntity(KdeEntityBase, SensorEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """Return the full key -> command mapping for both sides."""
-        return {
+        attrs: dict[str, Any] = {
             "remote_commands": dict(self._state.runcommand_commands),
             "local_commands": dict(self._peer.local_command_keys()),
         }
+        if self._state.last_command_list_request is not None:
+            attrs["last_command_list_request"] = self._state.last_command_list_request
+        if self._state.last_command_list_received is not None:
+            attrs["last_command_list_received"] = self._state.last_command_list_received
+        return attrs
 
 
 class KdePresenceEntity(KdeEntityBase, ScannerEntity):
