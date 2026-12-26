@@ -280,8 +280,13 @@ class KdePresenceEntity(KdeEntityBase, ScannerEntity):
 
     @property
     def unique_id(self) -> str:
-        """Stable unique id from the peer device id."""
-        return f"{self._peer.device_id}-{PRESENCE_DESCRIPTION.key}"
+        """Stable unique id from the peer device id.
+
+        Suffix ``-presence-v2``: presence was disabled by default before the
+        enabled-default fix, and an existing registry entry keeps that flag,
+        so a fresh unique id creates an enabled entry on the next setup.
+        """
+        return f"{self._peer.device_id}-presence-v2"
 
     @property
     def hostname(self) -> str | None:

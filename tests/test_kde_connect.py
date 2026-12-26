@@ -528,7 +528,7 @@ async def test_outbound_tls_handshake_creates_entities_and_persisted_identity(
         charging = entity_id(entity_registry, Platform.BINARY_SENSOR, f"{fake.device_id}-battery_charging")
         assert hass.states.get(charging).state == "on"
 
-        presence = entity_id(entity_registry, Platform.DEVICE_TRACKER, f"{fake.device_id}-presence")
+        presence = entity_id(entity_registry, Platform.DEVICE_TRACKER, f"{fake.device_id}-presence-v2")
         assert hass.states.get(presence).state == "home"
 
         notifications = entity_id(entity_registry, Platform.SENSOR, f"{fake.device_id}-notifications")
