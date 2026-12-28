@@ -115,6 +115,26 @@ class KdeConnectDiscovery:
             return
         _LOGGER.info("KDE Connect identity packet from %s: %s", addr[0], device_id)
         self._async_handle_identity(str(device_id), str(addr[0]), body)
+        self._reply_identity(device_id, addr)
+
+    def _reply_identity(self, device_id: str, addr: tuple[str, int]) -> None:
+        """Reply to a peer's discovery packet, as real KDE Connect peers do.
+
+        Without a reply the peer never learns our identity/address, so it
+        cannot connect to us (e.g. a fresh KDE Connect daemon on the LAN).
+        """
+        local_id = self._manager.local_device_id
+        if not local_id or self._transport is None:
+            return
+        try:
+            reply = make_connection_packet(
+                str(local_id),
+                str(self._manager.local_device_name),
+                target_device_id=str(device_id),
+            )
+            self._transport.sendto(encode_packet(reply), (addr[0], UDP_PORT))
+        except OSError:
+            pass
 
     @callback
     def _async_handle_identity(self, device_id: str, host: str, body: dict[str, Any]) -> None:
