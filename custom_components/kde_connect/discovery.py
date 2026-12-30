@@ -24,6 +24,7 @@ from .const import (
 from .protocol import (
     decode_packet,
     encode_packet,
+    make_connection_packet,
     make_udp_discovery_packet,
     valid_device_id,
 )
